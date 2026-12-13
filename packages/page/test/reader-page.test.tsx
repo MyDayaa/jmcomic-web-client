@@ -336,6 +336,18 @@ describe('ReaderPage integration', () => {
     assert.equal(state.canvasProps, null);
   });
 
+  test.each([
+    { album: { id: '1' }, photo: makePhoto('1') },
+    { historyAlbumId: '1', resumePage: 2 },
+    { album: { id: 'series' }, seriesItems: chapters, isSeries: true },
+  ])('keeps back navigation for in-app reader entries %#', async entry => {
+    state.locationState = entry;
+    render(<ReaderPage />);
+    await flushWork();
+    act(() => (state.overlayProps!.onClose as () => void)());
+    assert.deepEqual(state.navigate.mock.calls.at(-1), [-1]);
+  });
+
   test('double-page controls turn by spreads, respond to width, resume exact progress and record loaded pages', async () => {
     state.wide = true;
     state.locationState = { resumePage: 3, historyAlbumId: '1' };
@@ -442,7 +454,7 @@ describe('ReaderPage integration', () => {
     assert.deepEqual(state.saveLazyRenderRange.mock.calls[1], [1]);
     act(() => overlay.onToggleBarVisible());
     act(() => overlay.onClose());
-    assert.deepEqual(state.navigate.mock.calls.at(-1), [-1]);
+    assert.deepEqual(state.navigate.mock.calls.at(-1), ['/', { replace: true, state: { openAlbumId: 'series' } }]);
     act(() => overlay.onTranslationAction());
     assert.equal((state.translation?.translateCurrent as ReturnType<typeof vi.fn>).mock.calls.length, 1);
 
@@ -543,6 +555,7 @@ describe('ReaderPage integration', () => {
     act(() => overlay.onNextChapter());
     await flushWork();
     assert.match(String(state.navigate.mock.calls.at(-1)?.[0]), /\/reader\/2/);
+    assert.equal(state.navigate.mock.calls.at(-1)?.[1].state.directAlbumId, '1');
     assert.equal((state.overlayProps as { currentChapterId: string }).currentChapterId, '2');
     assert.equal(screen.getByTestId('transition').dataset.active, 'false');
 

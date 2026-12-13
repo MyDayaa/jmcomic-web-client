@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button, InputGroup, Select, ListBox } from "@heroui/react";
 import { Clock3, SearchIcon, RefreshCw } from "lucide-react";
 import { SearchHistory } from "../history/SearchHistory";
@@ -25,7 +25,14 @@ export default function Home({ embedded = false, renderAlbumExtras, idleContent 
     renderAlbumExtras?: (albumId: string) => ReactNode;
     idleContent?: ReactNode;
 } = {}) {
-    const [modalAlbumId, setModalAlbumId] = useState<string | null>(null);
+    const { state } = useLocation();
+    const navigate = useNavigate();
+    const [modalAlbumId, setModalAlbumId] = useState<string | null>(state?.openAlbumId ?? null);
+    // Consume the direct reader's request once. Reloading or returning to the
+    // home entry after dismissing the dialog should not open it again.
+    useEffect(() => {
+        if (state?.openAlbumId) navigate("/", { replace: true });
+    }, [navigate, state]);
 
     const {
         urlQuery, urlPage,

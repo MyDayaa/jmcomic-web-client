@@ -48,6 +48,33 @@ test('pinyin composition does not create tags or searches until the candidate is
     await expect(page).toHaveURL(/q=%E5%8F%8C%E6%8B%BC%E8%BE%93%E5%85%A5/);
 });
 
+for (const extended of [false, true]) {
+    test(`closing a direct reader opens details once, then in-app reading goes back (extended=${extended})`, async ({ page }) => {
+        await mockReader(page);
+        if (extended) {
+            await page.addInitScript(() => localStorage.setItem('jm-extended-mode:v1', JSON.stringify({ version: 1, enabled: true, acknowledged: true })));
+        }
+        // A real prior history entry must not make a pasted link count as in-app navigation.
+        await page.goto('/history');
+        await expect(page.getByRole('heading', { name: '历史记录', exact: true })).toBeVisible();
+        await page.goto('/reader/123');
+        const close = page.getByRole('button', { name: '关闭阅读器' });
+        await close.click();
+        const details = page.getByRole('dialog', { name: 'History and spread fixture' });
+        await expect(details).toBeVisible();
+        await expect(details.getByText('#123')).toBeVisible();
+        await details.getByRole('button', { name: '在线观看' }).click();
+        await expect(page).toHaveURL(/\/reader\/123$/);
+        await close.click();
+        await expect(page).toHaveURL(/\/$/);
+        await expect(page.getByRole('combobox', { name: '搜索内容', exact: true })).toBeVisible();
+        await expect(details).toHaveCount(0);
+        await page.reload();
+        await expect(page.getByRole('combobox', { name: '搜索内容', exact: true })).toBeVisible();
+        await expect(details).toHaveCount(0);
+    });
+}
+
 test('reading history survives reload, uses distinct work IDs and resumes the saved page', async ({ page }) => {
     await mockReader(page);
     await page.goto('/reader/123');
@@ -62,7 +89,8 @@ test('reading history survives reload, uses distinct work IDs and resumes the sa
     await page.reload();
     await page.getByRole('link', { name: /History and spread fixture/ }).click();
     await expect.poll(() => page.locator('[data-reader-container]').evaluate(el => Math.round(el.scrollLeft / el.clientWidth))).toBe(1);
-    await page.goto('/history');
+    await page.getByRole('button', { name: '关闭阅读器' }).click();
+    await expect(page).toHaveURL(/\/history$/);
     await page.getByRole('button', { name: '删除阅读记录 History and spread fixture' }).click();
     await expect(page.getByText(/暂无阅读记录/)).toBeVisible();
     await page.reload();

@@ -125,6 +125,9 @@ export default function ReaderPage() {
   const { albumId } = useParams<{ albumId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
+  // Album dialogs and history links supply router state. A pasted link has none.
+  // Carry its original ID through chapter replacements, including after reload.
+  const directAlbumId: string | undefined = location.state == null ? albumId : location.state.directAlbumId;
 
   const [currentChapterId, setCurrentChapterId] = useState(albumId!);
   const mountAlbumIdRef = useRef<string | undefined>(albumId);
@@ -966,10 +969,10 @@ export default function ReaderPage() {
     const chaptersToCarry = sortedChaptersRef.current;
     navigate(`/reader/${newChapterId}`, {
       replace: true,
-      state: { isSeries: chaptersToCarry.length > 1 || isSeries, seriesItems: chaptersToCarry, album },
+      state: { isSeries: chaptersToCarry.length > 1 || isSeries, seriesItems: chaptersToCarry, album, directAlbumId },
     });
     return true;
-  }, [album, cancelBoundaryHint, clearProgrammaticPageTarget, clearResidentImages, isSeries, navigate, releaseLandingAnchor, resetZoom, setReaderPage]);
+  }, [album, cancelBoundaryHint, clearProgrammaticPageTarget, clearResidentImages, directAlbumId, isSeries, navigate, releaseLandingAnchor, resetZoom, setReaderPage]);
 
   const switchAdjacentChapter = useCallback((dir: ChapterDirection) => {
     const offset = dir === 'next' ? 1 : -1;
@@ -1890,7 +1893,14 @@ export default function ReaderPage() {
         translationHasResult={(translation.currentRecord?.regions.length ?? 0) > 0}
         translationVisible={translation.visible}
         onVisibilityChange={setShowUI}
-        onClose={() => navigate(-1)}
+        onClose={() => {
+          if (!directAlbumId) {
+            navigate(-1);
+            return;
+          }
+          const openAlbumId = album?.seriesID && album.seriesID !== '0' ? album.seriesID : directAlbumId;
+          navigate('/', { replace: true, state: { openAlbumId } });
+        }}
         onPrevChapter={goPrevChapter}
         onNextChapter={goNextChapter}
         onGoToChapter={goToChapter}
