@@ -107,3 +107,25 @@ test('fresh search, detail and reader process upstream images through the SDK wo
     expect(paths.has('/search')).toBe(true); expect(paths.has('/batch-album')).toBe(true); expect(paths.has('/images/001.png')).toBe(true);
     expect(errors).toEqual([]);
 });
+
+test('a direct reader link recovers when the first image host cannot connect', async ({ page }) => {
+    const image = await readFile('../sdk/test/fixtures/720x1016-2.webp');
+    const album = { id: '417190', name: 'CDN fixture', images: [], series: [], author: [], tags: [] };
+    const photo = { ...album, scrambleId: 1, images: [{
+        name: '00001.webp', url: 'https://cdn-msp3.jmdanjonproxy.vip/media/photos/417190/00001.webp',
+    }] };
+    const headers = { 'Access-Control-Allow-Origin': '*' };
+    await page.route('http://backend.test/**', route => route.fulfill({
+        headers, json: route.request().url().includes('/photo/') ? photo : album,
+    }));
+    const hosts: string[] = [];
+    await page.route('**/media/photos/417190/00001.webp', route => {
+        hosts.push(new URL(route.request().url()).hostname);
+        if (hosts.length === 1) return route.abort('connectionfailed');
+        return route.fulfill({ headers, contentType: 'image/webp', body: image });
+    });
+    await page.goto('/reader/417190');
+    await expect(page.locator('[data-reader-page="0"] img')).toHaveJSProperty('naturalWidth', 720);
+    expect(hosts).toHaveLength(2);
+    expect(hosts[0]).not.toEqual(hosts[1]);
+});

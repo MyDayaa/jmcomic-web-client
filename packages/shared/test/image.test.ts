@@ -100,3 +100,83 @@ describe('processed image network policy', () => {
         assert.equal(calls, 0);
     });
 });
+
+describe('chapter image mirrors', () => {
+    const photo = { id: '417190', scrambleId: 999999 };
+    const page = (name: string) => ({ name, url: `https://cdn-msp3.jmdanjonproxy.vip/media/photos/417190/${name}` });
+
+    it('switches on transport errors, remembers a decoded mirror and preserves cached pages', async () => {
+        const { getProcessedPhotoImage } = await import('../src/image');
+        const urls: string[] = [];
+        const fetchImpl: typeof fetch = async input => {
+            urls.push(String(input));
+            if (urls.length === 1) throw new TypeError('Failed to fetch');
+            return new Response(source.slice());
+        };
+        const first = await getProcessedPhotoImage(photo, page('00001.webp'), undefined, { fetchImpl });
+        assert.equal(first.width, 17);
+        assert.equal(urls.length, 2);
+        assert.notEqual(urls[0], urls[1]);
+        assert.equal(new URL(urls[1]).pathname, '/media/photos/417190/00001.webp');
+        await getProcessedPhotoImage(photo, page('00002.webp'), undefined, { fetchImpl });
+        assert.equal(urls[2], urls[1].replace('00001', '00002'));
+        await getProcessedPhotoImage(photo, page('00001.webp'), undefined, { fetchImpl });
+        assert.equal(urls.length, 3);
+    });
+
+    it('times out a stuck request, skips an HTML error page and decodes the next mirror', async t => {
+        const { getProcessedPhotoImage } = await import('../src/image');
+        t.mock.timers.enable({ apis: ['setTimeout'] });
+        const hosts = new Set<string>();
+        const fetchImpl: typeof fetch = async (input, init) => {
+            hosts.add(new URL(String(input)).host);
+            if (hosts.size === 1) {
+                return new Promise<Response>((_, reject) => {
+                    init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason));
+                    t.mock.timers.tick(3500);
+                });
+            }
+            if (hosts.size === 2) return new Response('<html>Unavailable</html>');
+            return new Response(source.slice());
+        };
+        const result = await getProcessedPhotoImage(photo, page('00003.webp'), undefined, { fetchImpl });
+        assert.equal(hosts.size, 3);
+        assert.equal(result.width, 17);
+    });
+
+    it('keeps signed URLs on their own host and propagates cancellation without failover', async () => {
+        const { getProcessedPhotoImage } = await import('../src/image');
+        for (const suffix of ['?signed=1', '']) {
+            const image = page('00004.webp');
+            image.url += suffix;
+            const controller = new AbortController();
+            const urls: string[] = [];
+            const fetchImpl: typeof fetch = async (input, init) => {
+                urls.push(String(input));
+                controller.abort();
+                init!.signal!.throwIfAborted();
+                throw new Error('request was not cancelled');
+            };
+            await assert.rejects(getProcessedPhotoImage(photo, image, controller.signal, { fetchImpl }), { name: 'AbortError' });
+            assert.equal(urls.length, 1);
+            if (suffix) assert.equal(urls[0], image.url);
+        }
+    });
+});
+
+it('bounds retries and never requests the same failing mirror twice for a page', async () => {
+    const { getProcessedPhotoImage } = await import('../src/image');
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async input => {
+        urls.push(String(input));
+        return new Response('unavailable', { status: 503 });
+    };
+    await assert.rejects(getProcessedPhotoImage(
+        { id: '417190', scrambleId: 999999 },
+        { name: '00005.webp', url: 'https://cdn-msp3.jmdanjonproxy.vip/media/photos/417190/00005.webp' },
+        undefined,
+        { fetchImpl },
+    ), /HTTP 503/);
+    assert.equal(urls.length, 4);
+    assert.equal(new Set(urls).size, 4);
+});
